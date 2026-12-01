@@ -2,6 +2,8 @@
 
     python -m scripts.merge_reviewed                        # only rows a reviewer decided on
     python -m scripts.merge_reviewed --accept-likely-fine   # also keep unreviewed '1-likely-fine' rows
+    python -m scripts.merge_reviewed --auto-only            # NO human review: keep only rows the judge called ok
+                                                            # and no rule flagged; all human columns are ignored
 
 keep values:  y = use agent_keigo  |  j = use the judge's judge_keigo  |  n = drop
               (filling in corrected_keigo also keeps the row, with your correction, unless keep is n)
@@ -37,6 +39,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--accept-likely-fine", action="store_true",
                     help="keep unreviewed rows in bucket 1-likely-fine (only after a good spot-check)")
+    ap.add_argument("--auto-only", action="store_true",
+                    help="no human review: keep only bucket 1-likely-fine (judge ok + no rule flags), ignore keep/corrected")
     a = ap.parse_args()
 
     corpus = set()
@@ -57,11 +61,13 @@ def main():
                 if keep or nfkc(r.get("corrected_keigo")):
                     decided[r["sid"]] = (r, p.name)
 
+    if a.auto_only:
+        decided = {}  # human decisions are not used at all in this mode
     # Spot-check report: how often the reviewer had to change or drop a "likely fine" row.
     spot = [decided[s][0] for s, r in content.items() if r.get("spot_check") == "CHECK" and s in decided]
     spot_total = sum(r.get("spot_check") == "CHECK" for r in content.values())
     spot_bad = sum(nfkc(r.get("keep")).lower() in NO | JUDGE or bool(nfkc(r.get("corrected_keigo"))) for r in spot)
-    if spot_total:
+    if spot_total and not a.auto_only:
         rate = spot_bad / len(spot) if spot else 0
         print(f"spot-check: {len(spot)}/{spot_total} reviewed, {spot_bad} needed a change or were dropped"
               + (f" ({rate:.0%})" if spot else ""))
@@ -71,7 +77,12 @@ def main():
 
     rows, why = {}, Counter()
     for sid, r in content.items():
-        if sid in decided:
+        if a.auto_only:
+            if r.get("bucket") != "1-likely-fine":
+                why[f"bucket {r.get('bucket')} (not judge-ok + flag-free)"] += 1
+                continue
+            keep, fixed, src_file, how = "y", "", "", "auto_filtered"
+        elif sid in decided:
             r, src_file = decided[sid]
             keep, fixed = nfkc(r.get("keep")).lower(), nfkc(r.get("corrected_keigo"))
             how = "reviewed"
