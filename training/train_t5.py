@@ -60,11 +60,15 @@ if __name__ == "__main__":
         train_rows += load(p, 1.0)
     print(f"training rows: {n_corpus} from the corpus + {len(train_rows) - n_corpus} extra")
     tr, va = DS(train_rows, tok), DS(load(f"{a.splits}/val.jsonl", 1.0), tok)
+    # 10% linear warmup. transformers 5 removed warmup_ratio; there a float warmup_steps in [0, 1) is the ratio.
+    import inspect
+    warmup = ({"warmup_ratio": 0.1} if "warmup_ratio" in inspect.signature(Seq2SeqTrainingArguments.__init__).parameters
+              else {"warmup_steps": 0.1})
     args = Seq2SeqTrainingArguments(
         output_dir=a.out, num_train_epochs=a.epochs, learning_rate=a.lr, per_device_train_batch_size=a.bs,
         per_device_eval_batch_size=a.bs, eval_strategy="epoch", save_strategy="epoch", save_total_limit=2,
         load_best_model_at_end=True, metric_for_best_model="eval_loss", greater_is_better=False,
-        weight_decay=0.01, warmup_ratio=0.1, seed=42, report_to="none", bf16=torch.cuda.is_available() and torch.cuda.is_bf16_supported())
+        weight_decay=0.01, **warmup, seed=42, report_to="none", bf16=torch.cuda.is_available() and torch.cuda.is_bf16_supported())
     Seq2SeqTrainer(model=model, args=args, train_dataset=tr, eval_dataset=va,
                    data_collator=DataCollatorForSeq2Seq(tok, model=model)).train()
     model.save_pretrained(a.out + "/best"); tok.save_pretrained(a.out + "/best")
