@@ -6,3 +6,5 @@ corpus-dataset/raw/
 training/checkpoints/
 venv/
 .vscode/
+deploy/tunnel.log
+**/.streamlit/secrets.toml

@@ -1,0 +1,19 @@
+# Streamlit Community Cloud reads this file because it sits next to app.py.
+# Same packages as ../requirements.txt minus pytest, with CPU-only torch. Keep the two in step.
+--extra-index-url https://download.pytorch.org/whl/cpu
+langgraph>=1.0.0
+langchain-core
+langchain-groq
+pydantic>=2
+cohere
+pinecone
+streamlit
+python-dotenv
+pandas
+sacrebleu
+bert-score
+# Upper bound: training/t5_infer.py uses torch.quantization, which is deprecated and will be removed.
+torch<2.16
+transformers
+sentencepiece
+huggingface_hub

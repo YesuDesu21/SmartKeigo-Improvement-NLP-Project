@@ -73,15 +73,19 @@ def compute_bleu(pred_file: str, ref_file: str) -> float:
     return bleu.score
 
 
-def compute_bertscore(pred_file: str, ref_file: str, model_type: str = "bert-base-multilingual-cased", batch_size: int = 64) -> Dict[str, float]:
+def compute_bertscore(pred_file: str, ref_file: str, model_type: str = "bert-base-multilingual-cased", batch_size: int = 64, scorer=None) -> Dict[str, float]:
     """Return a dictionary with precision, recall and F1 BERTScore.
 
     The function lazily imports ``bert_score``; if the package is missing an
-    informative ``ImportError`` is raised.
+    informative ``ImportError`` is raised. Pass a ``make_bertscorer`` result as *scorer* to reuse an
+    already loaded model instead of loading a second copy (*model_type* is then ignored).
     """
-    bert_score = _maybe_import_bert_score()
     hyps, refs = load_pairs(pred_file, ref_file)
-    P, R, F1 = bert_score.score(hyps, refs, model_type=model_type, batch_size=batch_size, lang="ja", verbose=False)
+    if scorer is not None:
+        P, R, F1 = scorer.score(hyps, refs, batch_size=batch_size)
+    else:
+        P, R, F1 = _maybe_import_bert_score().score(hyps, refs, model_type=model_type, batch_size=batch_size,
+                                                    lang="ja", verbose=False)
     # Return average values as simple floats.
     return {"precision": float(P.mean()), "recall": float(R.mean()), "f1": float(F1.mean())}
 

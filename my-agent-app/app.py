@@ -7,10 +7,25 @@ PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.append(str(PROJECT_ROOT))
 
+import hmac
 import json
+import os
 import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
+
+
+def load_secrets_into_env():
+    """Streamlit Cloud keeps keys in st.secrets; the agent and T5 code read os.environ."""
+    for name in ("GROQ_API_KEY", "COHERE_API_KEY", "PINECONE_API_KEY", "HF_TOKEN", "T5_MODEL_ID", "APP_PASSWORD"):
+        try:
+            if not os.environ.get(name) and st.secrets.get(name):
+                os.environ[name] = str(st.secrets[name])
+        except Exception:  # no secrets file: local runs use .env
+            return
+
+
+load_secrets_into_env()
 
 from src.agent.config import CONDITIONS
 from src.agent.graph import graph
@@ -18,6 +33,27 @@ from training.compute_metrics import (bertscore_one, compute_bleu, compute_berts
                                       make_bertscorer, sentence_bleu)
 
 st.set_page_config(page_title="Keigo Master", page_icon="🎌", layout="wide")
+
+
+def require_password():
+    """Stop the page until APP_PASSWORD is entered. Does nothing when APP_PASSWORD is not set."""
+    expected = os.environ.get("APP_PASSWORD")
+    if not expected or st.session_state.get("authenticated"):
+        return
+
+    def check():
+        entered = st.session_state.pop("password", "")
+        st.session_state["authenticated"] = hmac.compare_digest(entered.encode(), expected.encode())
+
+    st.title("🎌 Keigo Master")
+    st.text_input("Password", type="password", key="password", on_change=check)
+    if st.session_state.get("authenticated") is False:
+        st.error("Wrong password.")
+    st.stop()
+
+
+require_password()
+
 st.title("🎌 Keigo Master (ビジネス日本語コーチ)")
 st.write("Enter casual Japanese below. The agent (Track A) and the fine-tuned T5 model (Track B) "
          "formalize it side by side.")
@@ -212,7 +248,8 @@ if st.button("Compute BLEU & BERTScore"):
             with st.spinner("Computing Agent metrics..."):
                 try:
                     bleu = compute_bleu(str(agent_pred_path), str(gold_path))
-                    bert = compute_bertscore(str(agent_pred_path), str(gold_path))
+                    bert = compute_bertscore(str(agent_pred_path), str(gold_path),
+                                             batch_size=8, scorer=load_bertscorer())
                     st.caption(f"{len(load_pairs(str(agent_pred_path), str(gold_path))[0])} sentences · {gold_path.name}")
                     st.metric("BLEU (char)", f"{bleu:.2f}")
                     st.metric("BERTScore F1", f"{bert['f1']:.4f}")
@@ -238,7 +275,8 @@ if st.button("Compute BLEU & BERTScore"):
             with st.spinner("Computing Fine-tuned model metrics..."):
                 try:
                     baseline_bleu = compute_bleu(str(baseline_pred_path), str(baseline_gold_path))
-                    baseline_bert = compute_bertscore(str(baseline_pred_path), str(baseline_gold_path))
+                    baseline_bert = compute_bertscore(str(baseline_pred_path), str(baseline_gold_path),
+                                                      batch_size=8, scorer=load_bertscorer())
                     st.caption(f"{len(load_pairs(str(baseline_pred_path), str(baseline_gold_path))[0])} sentences · {baseline_gold_path.name}")
                     st.metric("BLEU (char)", f"{baseline_bleu:.2f}")
                     st.metric("BERTScore F1", f"{baseline_bert['f1']:.4f}")
